@@ -413,7 +413,6 @@ alias ansi_cat='iconv -f cp437 -t utf-8 '
 alias iconv_cp866='iconv -f cp866 -t utf-8 '
 alias iso2utf='iconv -f iso-8859-1 -t utf-8 '
 alias myip='curl -s ipinfo.io | jq .'
-alias geeqie='geeqie --disable-clutter '
 alias dosmount='VBoxManage internalcommands createrawvmdk -filename "dos.vmdk" -rawdisk /dev/sdb '
 alias workdays='cal -m | sed -e 1,2d | cut -b 1-15 | wc -w'
 #export SDL_VIDEO_FULLSCREEN_HEAD=0
@@ -537,15 +536,6 @@ hist_cmd() {
 
 export PS1="\[\033[0;37m\]\342\224\214\342\224\200\$([[ \$? != 0 ]] && echo \"[\[\033[0;31m\]\342\234\227\[\033[0;37m\]]\342\224\200\")[$(if [[ ${EUID} == 0 ]]; then echo '\[\033[0;31m\]\h'; else echo '\[\033[0;33m\]\u\[\033[0;37m\]@\[\033[0;96m\]\h'; fi)\[\033[0;37m\]]\342\224\200\$(parse_git_branch)[\[\033[0;32m\]\w\[\033[0;37m\]]\$(get_aws_info)\n\[\033[0;37m\]\342\224\224\342\224\200[\!]\342\224\200\342\224\200\342\225\274 \[\033[0m\]"
 
-function context-update()
-{
-    old=$(context --version | grep current | cut -d'|' -f 2 | head -n1)
-    (cd /usr/local/context/; bash install.sh --modules=all)
-    printf "Old version was:\n %s\n" "$old"
-    printf "New version is:\n"
-    context --version | grep current | head -n1
-}
-
 function __set_display() {
     if [ -n "$SSH_TTY" ] ; then
         [ -t 0 ] && printf "SSH console detected." >&2
@@ -570,9 +560,6 @@ else
 fi
 
 # alias set_display='export DISPLAY=:0.0'
-
-# ConTeXt
-export PATH=$PATH:/usr/local/context/tex/texmf-linux-64/bin
 
 # Mermaid (graphs)
 export PATH=$PATH:$HOME/./node_modules/.bin
@@ -673,5 +660,17 @@ export GOROOT=$HOME/bin/go-${GOLANG_VERSION}
 #export GOPATH=$HOME/go
 export PATH=$GOROOT/bin:$PATH #:$GOPATH/bin
 
+# ConTeXt
+CONTEXT_DIR=$HOME/bin/context
+export PATH=$CONTEXT_DIR/tex/texmf-linux-64/bin:$PATH
 
+function context-update()
+{
+    local get_version="context --version | grep -E 'Version|Functionality'"
+    old=$($get_version)
+    (cd $CONTEXT_DIR; bash install.sh --modules=all)
+    printf "Old version was:\n %s\n" "$old"
+    printf "New version is:\n"
+    $($get_version)
+}
 
