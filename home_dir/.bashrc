@@ -55,6 +55,7 @@ alias git-untracked='git ls-files --others --exclude-standard . | grep -v "/"'
 alias git-merge-url='glab api "projects/:id/repository/commits/$(git rev-parse HEAD)/merge_requests" | jq -r ".[].web_url"'
 alias git-mr-main='glab mr create --fill --target-branch main --assignee "@me" --yes'
 alias git-mr-dev='glab mr create --fill --target-branch develop --assignee "@me" --yes'
+alias git-mr-check='glab mr view --output json | jq -r ".state"'
 alias git-build='glab ci status | head -n3'
 
 function git-checkout() {
@@ -141,6 +142,9 @@ alias tf_fmt_check='terraform fmt -check -diff -recursive'
 alias tf_fmt='terraform fmt -recursive'
 alias tf_clear='rm -rf ./.terraform .terraform.lock.hcl'
 alias tf_schema='terraform providers schema -json | jq . '
+alias tf_grep="find . -type d -name '.terraform' -prune -o \
+                -type f \( -name '*.tf' -o -name '*.tfvars' -o -name '*.tfvars.json' \) \
+                -print | xargs grep --color=always"
 
 tf_state() {
     TF_OPTIONS=${TF_OPTIONS:-""}
@@ -183,6 +187,12 @@ alias list-roles="aws iam list-roles --query='Roles[].[RoleName]' --out text"
 alias list-apis="aws apigateway get-rest-apis   --query 'items[*].[name,id]' --output table && \
     aws apigatewayv2 get-apis "
 alias list-ecr-repos='aws ecr describe-repositories --query "repositories[][repositoryName]" --output text | sort'
+
+# Some old versions of AWS providers needs session variables defined based
+# on AWS_PROFILE. Creation and deletion of the session are managed by these
+# two aliases:
+alias aws-session-export='eval "$(aws configure export-credentials --format env)" && unset AWS_PROFILE'
+alias aws-session-destroy='unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN'
 
 function list-sg() {
     local sg_id=$1
@@ -241,14 +251,15 @@ function list-route53() {
 
 function list-ec2() {
 aws ec2 describe-instances \
-    --filters Name=instance-state-name,Values=running \
+    --filters Name=instance-state-name,Values=running,stopped \
     --query 'sort_by(Reservations[].Instances[], &Tags[?Key==`Name`]|[0].Value)[].{
         _1Name:Tags[?Key==`Name`]|[0].Value,
         _2Instance:InstanceId,
-        _3Type:InstanceType,
-        _4ImageId:ImageId,
-        _5AZ:Placement.AvailabilityZone,
-        _6IP:join(`, `, NetworkInterfaces[].PrivateIpAddress)
+        _3State:State.Name,
+        _4Type:InstanceType,
+        _5ImageId:ImageId,
+        _6AZ:Placement.AvailabilityZone,
+        _7IP:join(`, `, NetworkInterfaces[].PrivateIpAddress)
         }' \
     --output table | \
         sed -e 's/_[1-9]\([^ ]\+\)/ \1 /g'

@@ -1,25 +1,50 @@
-#!/bin/bash
 #
 # According to the Terraform template, the AWS account ID is stored in the
 # config file. This script will read the config file and set the AWS
-# environment variables accordingly.
+# environment variables accordingly. Must be sourced.
 #
 
 setenv() {
-    source ~/.bash_sources/aws_env.sh
-    _git_root=$(git rev-parse --show-toplevel)
+    local git_root cfg_dir env_list=() environ _name acct
 
-    mapfile -t _env_list < <(
-        grep ^account_id $_git_root/config/*.tfvars |\
-            sed -E 's#.*/([^/]+)\.tfvars.*= "([0-9]*)"#\1 \2#'
+    source ~/.bash_sources/aws_env.sh || {
+        echo "Cannot source aws_env.sh" >&2
+        return 1
+    }
+
+    git_root=$(git rev-parse --show-toplevel 2>/dev/null) || {
+        echo "Not inside a git repository." >&2
+        return 1
+    }
+    cfg_dir="$git_root/config"
+
+    # Try 1: Check account_id in the config file
+    mapfile -t env_list < <(
+        grep -H -E '^account_id[[:space:]]*=' "$cfg_dir"/*.tfvars 2>/dev/null |
+            sed -nE 's#.*/([^/]+)\.tfvars:.*=[[:space:]]*"([0-9]{12})".*#\1 \2#p'
+    )
+
+    # Try 2: Check Id in bucket name in the config file
+    if (( ${#env_list[@]} == 0 )); then
+        mapfile -t env_list < <(
+            grep -H -E '^bucket[[:space:]]*=' "$cfg_dir"/*_backend.tfvars 2>/dev/null |
+                sed -nE 's#.*/(.+)_backend\.tfvars:.*([0-9]{12}).*#\1 \2#p'
         )
+    fi
 
-    printf "Found environment(s):\n"
-    printf -- "---------------------\n"
-    select environ in "${_env_list[@]}"
-    do
-        aenv ${environ#* }
+    # Error if no environment found
+    if (( ${#env_list[@]} == 0 )); then
+        echo "No environment found in config files." >&2
+        return 1
+    fi
+
+    printf 'Found environment(s):\n'
+    printf -- '---------------------\n'
+    PS3="Select environment: "
+    select environ in "${env_list[@]}"; do
+        [[ -n $environ ]] || return 1
+        read -r _name acct <<< "$environ"
+        aenv "$acct"
         break
     done
 }
-
