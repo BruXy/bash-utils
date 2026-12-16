@@ -51,3 +51,5 @@ do
     fi
 done
 
+# Other files:
+ln --force -s -v $PWD/ghostty_config ~/.config/ghostty/config
