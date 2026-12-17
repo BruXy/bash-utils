@@ -98,6 +98,25 @@ function git-cicd-vars() {
     glab variable list -R "$repo" --per-page 100 --output json --jq '.[] | "\(.key)=\(.value)"'
 }
 
+# Allow yourself to push to a protected branch (default: the project's default branch).
+# Run inside the repo directory (glab fills in :id from the git remote).
+
+function git-allow-push() {
+    local branch user_id
+    branch=${1:-$(glab api projects/:id | jq -r .default_branch)}
+
+    [[ -n "$branch" && "$branch" != null ]] || { echo "Cannot detect default branch" >&2; return 1; }
+
+    echo "Branch: $branch" >&2
+
+    user_id=$(glab api user | jq -e .id) || { echo "Cannot get user id" >&2; return 1; }
+
+    jq -n --argjson u "$user_id" '{allowed_to_push: [{user_id: $u}]}' \
+      | glab api --method PATCH "projects/:id/protected_branches/${branch}" \
+          --input - -H 'Content-Type: application/json' \
+      | jq '{name, push_access_levels: [.push_access_levels[] | {id, user_id, access_level_description}]}'
+}
+
 GIT_COMPLETITION=~/.git-completion.bash
 if [ ! -f $GIT_COMPLETITION ] ; then
     curl -s https://raw.githubusercontent.com/git/git/master/contrib/completion/git-completion.bash \
@@ -250,32 +269,43 @@ function list-route53() {
 }
 
 function list-ec2() {
-aws ec2 describe-instances \
-    --filters Name=instance-state-name,Values=running,stopped \
-    --query 'sort_by(Reservations[].Instances[], &Tags[?Key==`Name`]|[0].Value)[].{
-        _1Name:Tags[?Key==`Name`]|[0].Value,
-        _2Instance:InstanceId,
-        _3State:State.Name,
-        _4Type:InstanceType,
-        _5ImageId:ImageId,
-        _6AZ:Placement.AvailabilityZone,
-        _7IP:join(`, `, NetworkInterfaces[].PrivateIpAddress)
-        }' \
-    --output table | \
-        sed -e 's/_[1-9]\([^ ]\+\)/ \1 /g'
+    local name="$1"
+    local filters=("Name=instance-state-name,Values=running,stopped")
+    if [[ -n $name ]] ; then
+        # Search is case-sensitive, adding more variants to match:
+        # "${name,,}" -- all lower
+        # "${name^^}" -- all upper
+        # "${name^}"  -- first char up
+        filters+=("Name=tag:Name,Values=*$name*,*${name,,}*,*${name^^}*,*${name^}*")
+    fi
+    aws ec2 describe-instances \
+        --filters "${filters[@]}" \
+        --query 'sort_by(Reservations[].Instances[], &(Tags[?Key==`Name`]|[0].Value || `""`))[].{
+            _1Name:Tags[?Key==`Name`]|[0].Value,
+            _2Instance:InstanceId,
+            _3State:State.Name,
+            _4Type:InstanceType,
+            _5ImageId:ImageId,
+            _6AZ:Placement.AvailabilityZone,
+            _7IP:join(`, `, NetworkInterfaces[].PrivateIpAddress)
+            }' \
+        --output table | \
+            sed -e 's/_[1-9]\([^ ]\+\)/ \1 /g'
 }
 
 function get-lt() {
-    local ids="$@"
+    local name="$1" search=""
+    if [[ -n $name ]] ; then
+        search="?contains(LaunchTemplateName, \`$name\`)"
+    fi
     aws ec2 describe-launch-templates \
-        --query "LaunchTemplates[?contains(LaunchTemplateName, \`gurobi\`)].{
+        --query "LaunchTemplates[$search].{
             _2Id:LaunchTemplateId,
             _1Name:LaunchTemplateName,
             _3Default:DefaultVersionNumber,
             _4Latest:LatestVersionNumber}" \
          --output table | \
         sed -e 's/_[1-9]\([^ ]\+\)/ \1 /g'
-
 }
 
 aws_instances ()
